@@ -201,6 +201,7 @@ class PetSafeFeeder(Generic):
     email: str
     feeder_id: str | None = None
     target_meal_cups: float | None = None
+    grams_per_cup: float | None = None
     state_path: str = DEFAULT_STATE_PATH
     catch_up_within_min: int = CATCH_UP_WINDOW_MIN
     _tokens: dict | None = None
@@ -249,6 +250,11 @@ class PetSafeFeeder(Generic):
         target = attrs.get("target_meal_cups")
         if target is not None and (not isinstance(target, int | float) or target <= 0):
             raise ValueError("`target_meal_cups` must be a positive number if set")
+        grams = attrs.get("grams_per_cup")
+        if grams is not None and (
+            not isinstance(grams, int | float) or isinstance(grams, bool) or grams <= 0
+        ):
+            raise ValueError("`grams_per_cup` must be a positive number if set")
         state_path = attrs.get("state_path")
         if state_path is not None and not isinstance(state_path, str):
             raise ValueError("`state_path` must be a string if set")
@@ -275,6 +281,8 @@ class PetSafeFeeder(Generic):
         self.feeder_id = attrs.get("feeder_id")
         target = attrs.get("target_meal_cups")
         self.target_meal_cups = float(target) if target is not None else None
+        grams = attrs.get("grams_per_cup")
+        self.grams_per_cup = float(grams) if grams is not None else None
         self.state_path = str(attrs.get("state_path") or DEFAULT_STATE_PATH)
         catch_up = attrs.get("catch_up_within_min")
         self.catch_up_within_min = int(catch_up) if catch_up is not None else CATCH_UP_WINDOW_MIN
@@ -627,6 +635,7 @@ class PetSafeFeeder(Generic):
         petsafe = await self._get_petsafe_status()
         return {
             **petsafe,
+            "grams_per_cup": self.grams_per_cup,
             "schedules": list((self._state or {}).get("schedules", [])),
             "pause_until": (self._state or {}).get("pause_until"),
             "migrated": self._migrated,
@@ -739,14 +748,17 @@ class PetSafeFeeder(Generic):
         except Exception as e:
             LOGGER.warning("push_event failed: %s", e)
 
-    async def _feed_now(self) -> dict:
+    async def _feed_now(self, cups: Any = None) -> dict:
         assert self._state is not None
         assert self._state_lock is not None
-        if self.target_meal_cups is None:
-            raise RuntimeError(
-                "`target_meal_cups` is not configured; set it in the module "
-                "config to enable feed_now."
-            )
+        if cups is None:
+            if self.target_meal_cups is None:
+                raise RuntimeError(
+                    "`target_meal_cups` is not configured; set it in the module "
+                    "config or pass `cups` to feed_now."
+                )
+            cups = self.target_meal_cups
+        fed_cups = _cups_to_eighths(cups) / EIGHTHS_PER_CUP
 
         window = timedelta(minutes=SLOW_FEED_WINDOW_MIN)
         last_feeding = (await self._last_feeding()).get("last_feeding") or {}
@@ -764,8 +776,8 @@ class PetSafeFeeder(Generic):
             except ValueError:
                 pass
 
-        await self._feed(self.target_meal_cups, slow=None)
-        return {"ok": True, "fed_cups": self.target_meal_cups}
+        await self._feed(fed_cups, slow=None)
+        return {"ok": True, "fed_cups": fed_cups}
 
     async def _pause_schedule(self, paused: bool) -> dict:
         assert self._state is not None
@@ -957,7 +969,7 @@ class PetSafeFeeder(Generic):
         if cmd == "skip_next":
             return await self._skip_next()
         if cmd == "feed_now":
-            return await self._feed_now()
+            return await self._feed_now(command.get("cups"))
         if cmd == "add_schedule":
             return await self._add_schedule(command.get("schedule") or command)
         if cmd == "modify_schedule":

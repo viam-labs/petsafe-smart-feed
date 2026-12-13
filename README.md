@@ -56,6 +56,7 @@ below. You can delete the venv when you're done.
     },
     "feeder_id": "optional-specific-feeder-id",
     "target_meal_cups": 1.25,
+    "grams_per_cup": 113,
     "catch_up_within_min": 30,
     "state_path": "~/.viam/petsafe-smart-feed-state.json"
   }
@@ -64,8 +65,11 @@ below. You can delete the venv when you're done.
 
 - `feeder_id` — optional. Omit if you only have one feeder on the
   account (module picks the first).
-- `target_meal_cups` — required for `feed_now`; the module dispenses
-  this amount when the button is hit.
+- `target_meal_cups` — the amount `feed_now` dispenses when no `cups`
+  is passed. Without it, `feed_now` requires `cups`.
+- `grams_per_cup` — optional. Weight of one cup of your kibble, echoed
+  in `status` so dashboards can show estimated grams next to cups.
+  Measure it by weighing one dispense: grams ÷ cups.
 - `catch_up_within_min` (default 30) — after a scheduled fire time, how
   many minutes late we'll still fire the meal. Past that, we log a
   missed feed and move on.
@@ -97,11 +101,14 @@ one call only.
 ### Feed now
 
 ```json
-{ "command": "feed_now" }
+{ "command": "feed_now", "cups": 1.5 }
 ```
 
-Dispenses `target_meal_cups` immediately, honoring the feeder's slow-feed
-setting. Refuses if a feed was recorded in the last 15 minutes.
+Dispenses `cups` immediately, or `target_meal_cups` when `cups` is
+omitted, honoring the feeder's slow-feed setting. `cups` is rounded to
+the nearest 1/8 cup (minimum 0.125), and the response's `fed_cups` is
+the rounded amount. Refuses if a feed was recorded in the last 15
+minutes.
 
 ### Status
 
@@ -121,6 +128,7 @@ pause state:
   "target_meal_cups": 1.25,
   "is_slow_feed": true,
   "paused": false,
+  "grams_per_cup": 113,
   "schedules": [ ... ],
   "pause_until": null,
   "migrated": true,
